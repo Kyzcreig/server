@@ -436,7 +436,12 @@ class SyncGroupPlayer(Player):
                 translation_args=[self.display_name],
             )
         sync_leader = self.sync_leader or self._select_sync_leader(new_members=player_ids_to_add)
-        was_playing = self.playback_state == PlaybackState.PLAYING
+        # playback_state mirrors the leader's instantaneous state, which reads a transient
+        # non-PLAYING blip mid-reform; the queue holds the authoritative playing intent.
+        queue = self.mass.player_queues.get(self.player_id)
+        was_playing = self.playback_state == PlaybackState.PLAYING or (
+            queue is not None and queue.active and queue.state == PlaybackState.PLAYING
+        )
 
         # handle additions
         final_players_to_add: list[str] = []
