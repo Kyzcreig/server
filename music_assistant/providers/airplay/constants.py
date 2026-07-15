@@ -94,8 +94,15 @@ BROKEN_AIRPLAY_MODELS = (
 AIRPLAY_2_DEFAULT_MODELS = (
     # Models that are known to work better with AirPlay 2 protocol instead of RAOP
     # These use the translated/friendly model names from get_model_info()
+    # Both fields support fnmatch-style wildcards and match case-insensitively.
     ("Ubiquiti Inc.", "*"),
     ("LG Electronics", "*"),
+    # The JBL Wi-Fi/AirPlay 2 family (Bar/Charge etc.) advertises RAOP but the
+    # firmware refuses the session with RTSP 403, while AirPlay 2 works fine.
+    # Match on both fields as the model name may come from the am mDNS property
+    # (e.g. "JBL BAR 1300") when no manufacturer/model properties are advertised.
+    ("JBL*", "*"),
+    ("*", "JBL*"),
 )
 
 BROKEN_AIRPLAY_WARN = ConfigEntry(
