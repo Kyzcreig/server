@@ -1439,47 +1439,39 @@ class TestLeaderPlaybackAwaited:
 
 class TestReformResumeIntent:
     """
-    Removing the sync leader must resume playback when the group is still playing.
+    Removing the sync leader must resume playback when the group is still meant to play.
 
-    A leader-ungroup that lands while a previous reform is still in flight
-    reads the group's ``playback_state`` at a transient moment where the new
-    leader briefly reports non-PLAYING. The queue, however, remains active and
-    PLAYING — that intent must win, otherwise the reform tears the group down
-    without resuming and music stops entirely (the observed cascade).
+    A leader-ungroup that lands while a previous reform is still in flight reads
+    the group's ``playback_state`` at a transient moment where the new leader
+    briefly reports non-PLAYING. The queue's authoritative playback intent must
+    win, otherwise the reform tears the group down without resuming and music
+    stops entirely.
     """
 
     def _setup_group(
         self,
         mass: MagicMock,
+        intent: PlaybackState,
         group_state: PlaybackState,
-        queue_active: bool,
-        queue_state: PlaybackState,
     ) -> SyncGroupPlayer:
         sgp = _make_sync_group(mass)
-        # WiiM: no dynamic leader switch, so leader removal takes the
-        # dissolve+reform path where resume_playback is gated on intent.
+        # wiim has no dynamic leader switch, so leader removal takes the dissolve+reform path
         leader = _make_mock_player("leader", provider_domain="wiim")
         other = _make_mock_player("other", provider_domain="wiim")
         mass.players.get_player = _player_lookup({"leader": leader, "other": other})
         sgp.sync_leader = leader
         sgp._attr_group_members = ["leader", "other"]
         sgp._attr_playback_state = group_state
-        queue = MagicMock()
-        queue.active = queue_active
-        queue.state = queue_state
-        mass.player_queues.get = MagicMock(return_value=queue)
+        queue_data = MagicMock()
+        queue_data.playback_intent = intent
+        mass.player_queues.queue_data_or_none = MagicMock(return_value=queue_data)
         return sgp
 
     @pytest.mark.asyncio
-    async def test_resumes_when_queue_playing_despite_transient_group_state(self) -> None:
+    async def test_resumes_when_intent_playing_despite_transient_group_state(self) -> None:
         """Transient non-PLAYING group state must not suppress the resume."""
         mass = _make_mock_mass()
-        sgp = self._setup_group(
-            mass,
-            group_state=PlaybackState.IDLE,
-            queue_active=True,
-            queue_state=PlaybackState.PLAYING,
-        )
+        sgp = self._setup_group(mass, intent=PlaybackState.PLAYING, group_state=PlaybackState.IDLE)
 
         with (
             patch.object(sgp, "_dissolve_and_reform", new=AsyncMock()) as reform,
@@ -1490,18 +1482,14 @@ class TestReformResumeIntent:
 
         dyn_switch.assert_not_awaited()
         reform.assert_awaited_once()
+        assert reform.await_args is not None
         assert reform.await_args.kwargs.get("resume_playback") is True
 
     @pytest.mark.asyncio
-    async def test_does_not_resume_when_group_idle_and_queue_inactive(self) -> None:
+    async def test_does_not_resume_when_intent_idle(self) -> None:
         """A genuinely idle group must not spuriously start playing on leader removal."""
         mass = _make_mock_mass()
-        sgp = self._setup_group(
-            mass,
-            group_state=PlaybackState.IDLE,
-            queue_active=False,
-            queue_state=PlaybackState.IDLE,
-        )
+        sgp = self._setup_group(mass, intent=PlaybackState.IDLE, group_state=PlaybackState.IDLE)
 
         with (
             patch.object(sgp, "_dissolve_and_reform", new=AsyncMock()) as reform,
@@ -1511,18 +1499,32 @@ class TestReformResumeIntent:
             await sgp.set_members(player_ids_to_remove=["leader"])
 
         reform.assert_awaited_once()
+        assert reform.await_args is not None
+        assert reform.await_args.kwargs.get("resume_playback") is False
+
+    @pytest.mark.asyncio
+    async def test_does_not_resume_when_paused(self) -> None:
+        """A paused group must not resume on leader removal, even if its state blips to IDLE."""
+        mass = _make_mock_mass()
+        # intent PAUSED with a transient non-PAUSED group state: intent alone must gate it.
+        sgp = self._setup_group(mass, intent=PlaybackState.PAUSED, group_state=PlaybackState.IDLE)
+
+        with (
+            patch.object(sgp, "_dissolve_and_reform", new=AsyncMock()) as reform,
+            patch.object(sgp, "_dynamic_leader_switch", new=AsyncMock()),
+            patch.object(sgp, "_active_session_player", return_value=None),
+        ):
+            await sgp.set_members(player_ids_to_remove=["leader"])
+
+        reform.assert_awaited_once()
+        assert reform.await_args is not None
         assert reform.await_args.kwargs.get("resume_playback") is False
 
     @pytest.mark.asyncio
     async def test_reform_actually_resumes_playback_end_to_end(self) -> None:
         """Leader removal with a transient group state must run the real reform and resume."""
         mass = _make_mock_mass()
-        sgp = self._setup_group(
-            mass,
-            group_state=PlaybackState.IDLE,
-            queue_active=True,
-            queue_state=PlaybackState.PLAYING,
-        )
+        sgp = self._setup_group(mass, intent=PlaybackState.PLAYING, group_state=PlaybackState.IDLE)
 
         with (
             patch.object(sgp, "play", new=AsyncMock()) as play,

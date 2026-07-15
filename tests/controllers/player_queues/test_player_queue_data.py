@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from music_assistant_models.enums import RepeatMode
+from music_assistant_models.enums import PlaybackState, RepeatMode
 from music_assistant_models.media_items import ItemMapping, Playlist, ProviderMapping, Track
 from music_assistant_models.player_queue import PlayerQueue
 from music_assistant_models.queue_item import QueueItem
@@ -243,3 +243,33 @@ def test_cache_significant_ignores_playback_progress() -> None:
         "queue": {**state["queue"], "shuffle_enabled": not state["queue"]["shuffle_enabled"]},
     }
     assert PlayerQueueData.cache_significant(shuffled) != PlayerQueueData.cache_significant(state)
+
+
+def test_playback_intent_defaults_to_idle() -> None:
+    """A fresh queue record carries no playing intent."""
+    data = PlayerQueueData(queue=_queue())
+    assert data.playback_intent == PlaybackState.IDLE
+
+
+def test_controller_set_playback_intent_records_on_record() -> None:
+    """
+    `_set_playback_intent` records the intent on the queue record; unknown queues are a no-op.
+
+    The group reform paths read this off the record (via `queue_data_or_none`) instead of the
+    transient device-derived `queue.state`.
+    """
+    from music_assistant.controllers.player_queues import PlayerQueuesController  # noqa: PLC0415
+
+    ctrl = PlayerQueuesController.__new__(PlayerQueuesController)
+    ctrl._queue_data = {}
+
+    # unknown queue → setting is a no-op (no record to write)
+    ctrl._set_playback_intent("q1", PlaybackState.PLAYING)
+    assert ctrl.queue_data_or_none("q1") is None
+
+    ctrl._queue_data["q1"] = PlayerQueueData(queue=_queue())
+    for state in (PlaybackState.PLAYING, PlaybackState.PAUSED, PlaybackState.IDLE):
+        ctrl._set_playback_intent("q1", state)
+        record = ctrl.queue_data_or_none("q1")
+        assert record is not None
+        assert record.playback_intent == state

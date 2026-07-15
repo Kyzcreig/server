@@ -3512,7 +3512,12 @@ class PlayerController(ProtocolLinkingMixin, CoreController):
             that should keep playing under a new leader.
         """
         active_queue = self.get_active_queue(leader)
-        was_playing = active_queue is not None and active_queue.state == PlaybackState.PLAYING
+        queue_data = (
+            self.mass.player_queues.queue_data_or_none(active_queue.queue_id)
+            if active_queue
+            else None
+        )
+        was_playing = queue_data is not None and queue_data.playback_intent == PlaybackState.PLAYING
         new_leader_id = self._select_ad_hoc_leader(leader, remaining_members)
         self.logger.info(
             "Transferring leadership of %s to %s (%s remaining member(s))",

@@ -16,6 +16,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from music_assistant_models.enums import PlaybackState
 from music_assistant_models.media_items import ItemMapping, MediaItemType, media_from_dict
 from music_assistant_models.player_queue import PlayerQueue, PlayLogEntry
 from music_assistant_models.queue_item import QueueItem
@@ -54,6 +55,8 @@ class PlayerQueueData:
     # runtime-only fields below; not persisted, reset to these defaults on restart
     prev_state: CompareState | None = None
     transitioning: bool = False
+    # set by play/pause/stop; unlike the device-derived `queue.state` it survives mid-reform blips
+    playback_intent: PlaybackState = PlaybackState.IDLE
     play_action_refcount: int = 0
     last_counted_play: str | None = None
     # session_id whose flow stream was fully generated

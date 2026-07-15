@@ -632,6 +632,7 @@ class PlayerQueuesController(QueueLoaderMixin, PlaybackTrackerMixin, StreamFeede
         self.mass.cancel_timer(f"enqueue_next_item_{queue_id}")
         self.mass.cancel_task(f"enqueue_next_item_{queue_id}")
         self._set_transitioning(queue_id, False)
+        self._set_playback_intent(queue_id, PlaybackState.IDLE)
         queue_player = self.mass.players.get_player(queue_id, True)
         if queue_player is None:
             raise PlayerUnavailableError(f"Player {queue_id} is not available")
@@ -669,6 +670,7 @@ class PlayerQueuesController(QueueLoaderMixin, PlaybackTrackerMixin, StreamFeede
         self._set_transitioning(queue_id, False)
         if not (queue := self.get(queue_id)):
             return
+        self._set_playback_intent(queue_id, PlaybackState.PAUSED)
         queue_active = queue.active
         if queue.active and queue.state == PlaybackState.PLAYING:
             queue.resume_pos = int(queue.corrected_elapsed_time)
@@ -895,6 +897,7 @@ class PlayerQueuesController(QueueLoaderMixin, PlaybackTrackerMixin, StreamFeede
         self.mass.cancel_timer(f"queue_play_index_{queue_id}")
         # we set a flag to notify the update logic that we're transitioning to a new track
         self._set_transitioning(queue_id, True)
+        self._set_playback_intent(queue_id, PlaybackState.PLAYING)
         try:
             queue_data = self._queue_data[queue_id]
             queue = queue_data.queue
@@ -1651,6 +1654,7 @@ class PlayerQueuesController(QueueLoaderMixin, PlaybackTrackerMixin, StreamFeede
         queue_player = self.mass.players.get_player(queue_id, True)
         if queue_player is None:
             raise PlayerUnavailableError(f"Player {queue_id} is not available")
+        self._set_playback_intent(queue_id, PlaybackState.PLAYING)
         if (queue := self.get(queue_id)) and queue.active and queue.state == PlaybackState.PAUSED:
             # forward the actual play/unpause command to the player
             await queue_player.play()
@@ -1662,3 +1666,8 @@ class PlayerQueuesController(QueueLoaderMixin, PlaybackTrackerMixin, StreamFeede
         """Mark (or clear) whether a queue is mid-transition (no-op if it is not registered)."""
         if (queue_data := self._queue_data.get(queue_id)) is not None:
             queue_data.transitioning = value
+
+    def _set_playback_intent(self, queue_id: str, state: PlaybackState) -> None:
+        """Record the authoritative playback intent for a queue (no-op if it is not registered)."""
+        if (queue_data := self._queue_data.get(queue_id)) is not None:
+            queue_data.playback_intent = state

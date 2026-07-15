@@ -432,6 +432,9 @@ class PlaybackTrackerMixin(_PlayerQueuesBase):
         ):
             return
 
+        # confirmed end of queue — clear intent so a later regroup won't resume a finished queue
+        queue_data.playback_intent = PlaybackState.IDLE
+
         async def _clear_or_resume_delayed() -> None:
             for _ in range(5):
                 await asyncio.sleep(1)

@@ -555,6 +555,59 @@ class TestAdHocLeadershipTransfer:
         controller._transfer_ad_hoc_leadership.assert_not_awaited()
         controller._handle_cmd_stop.assert_awaited_once_with("leader")
 
+    async def test_transfer_ad_hoc_leadership_resumes_on_playing_intent(
+        self, mock_mass: MagicMock
+    ) -> None:
+        """The transfer resumes from the queue's intent, even if its state blips to non-PLAYING."""
+        controller = PlayerController(mock_mass)
+        provider = MockProvider("test", instance_id="test", mass=mock_mass)
+        leader = MockPlayer(provider, "leader", "Leader")
+        member_a = MockPlayer(provider, "member_a", "Member A")
+        controller._players = {"leader": leader, "member_a": member_a}
+        mock_mass.players = controller
+
+        active_queue = MagicMock()
+        active_queue.queue_id = "leader"
+        active_queue.state = PlaybackState.IDLE  # transient mid-reform blip
+        queue_data = MagicMock()
+        queue_data.playback_intent = PlaybackState.PLAYING
+        controller.get_active_queue = MagicMock(return_value=active_queue)  # type: ignore[method-assign]
+        controller._select_ad_hoc_leader = MagicMock(return_value="member_a")  # type: ignore[method-assign]
+        mock_mass.player_queues.queue_data_or_none = MagicMock(return_value=queue_data)
+        mock_mass.player_queues.transfer_queue = AsyncMock()
+        mock_mass.player_queues.resume = AsyncMock()
+
+        await controller._transfer_ad_hoc_leadership(leader, ["member_a"])
+
+        mock_mass.player_queues.queue_data_or_none.assert_called_once_with("leader")
+        mock_mass.player_queues.resume.assert_awaited_once_with("member_a")
+
+    async def test_transfer_ad_hoc_leadership_no_resume_when_intent_not_playing(
+        self, mock_mass: MagicMock
+    ) -> None:
+        """Intent gates the resume: a non-PLAYING intent must not resume even if state says PLAYING."""
+        controller = PlayerController(mock_mass)
+        provider = MockProvider("test", instance_id="test", mass=mock_mass)
+        leader = MockPlayer(provider, "leader", "Leader")
+        member_a = MockPlayer(provider, "member_a", "Member A")
+        controller._players = {"leader": leader, "member_a": member_a}
+        mock_mass.players = controller
+
+        active_queue = MagicMock()
+        active_queue.queue_id = "leader"
+        active_queue.state = PlaybackState.PLAYING  # transient state disagrees with intent
+        queue_data = MagicMock()
+        queue_data.playback_intent = PlaybackState.PAUSED
+        controller.get_active_queue = MagicMock(return_value=active_queue)  # type: ignore[method-assign]
+        controller._select_ad_hoc_leader = MagicMock(return_value="member_a")  # type: ignore[method-assign]
+        mock_mass.player_queues.queue_data_or_none = MagicMock(return_value=queue_data)
+        mock_mass.player_queues.transfer_queue = AsyncMock()
+        mock_mass.player_queues.resume = AsyncMock()
+
+        await controller._transfer_ad_hoc_leadership(leader, ["member_a"])
+
+        mock_mass.player_queues.resume.assert_not_awaited()
+
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
